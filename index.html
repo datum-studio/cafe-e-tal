@@ -1031,7 +1031,8 @@ function Segmentado({ value, options, onChange }) {
 
 function pagtoEstado(v){ return v.status==='pago' ? 'pago' : (v.sinal_pago ? 'sinal' : 'pendente'); }
 function aplicaPagto(e){ return e==='pago' ? {status:'pago',sinal_pago:false} : (e==='sinal' ? {status:'pendente',sinal_pago:true} : {status:'pendente',sinal_pago:false}); }
-function saldoVenda(v){ if(v.status==='pago') return 0; return (v.total||0)*(v.sinal_pago?0.5:1); }
+function totalComEntrega(v){ return (v.total||0)+(parseFloat(v.taxa_entrega)||0); }
+function saldoVenda(v){ if(v.status==='pago') return 0; return totalComEntrega(v)*(v.sinal_pago?0.5:1); }
 function rotuloDia(d){
   if(!d) return 'Sem data de entrega';
   const h = hoje();
@@ -1063,8 +1064,9 @@ function VendaCard({ v, comp, vend, produtos, onPago, onEntregue, onEditar, onNo
           <div style={{fontSize:12,color:'var(--text-muted)'}}>{comp?comp.cidade:''}</div>
         </div>
         <div style={{textAlign:'right',flexShrink:0}}>
-          <div style={{fontWeight:700,color:'var(--wine)',fontSize:16}}>{fmt(v.total)}</div>
-          {saldo>0 && saldo<(v.total||0) && <div style={{fontSize:11,color:'var(--warning)',fontWeight:600}}>falta {fmt(saldo)}</div>}
+          <div style={{fontWeight:700,color:'var(--wine)',fontSize:16}}>{fmt(totalComEntrega(v))}</div>
+          {(parseFloat(v.taxa_entrega)||0)>0 && <div style={{fontSize:11,color:'var(--text-muted)'}}>inclui {fmt(v.taxa_entrega)} de entrega</div>}
+          {saldo>0 && saldo<totalComEntrega(v) && <div style={{fontSize:11,color:'var(--warning)',fontWeight:600}}>falta {fmt(saldo)}</div>}
         </div>
       </div>
       {v.data_entrega && (
@@ -1237,9 +1239,11 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
     setSyncing(false);
   }
 
-  function gerarNota(venda) {
+  function montarNota(venda) {
     const comp = compradores.find(c=>c.id===venda.comprador_id);
     const vend = vendedores.find(v=>v.id===venda.vendedor_id);
+    const taxa = parseFloat(venda.taxa_entrega)||0;
+    const totalPagar = (venda.total||0)+taxa;
     let t=`☕ *CAFÉ & TAL*\n━━━━━━━━━━━━━━━━━━━━\n`;
     t+=`📋 *Pedido #${venda.id.slice(0,6).toUpperCase()}*\n`;
     t+=`📅 ${fdata(venda.data)}\n`;
@@ -1255,19 +1259,40 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
     t+=`━━━━━━━━━━━━━━━━━━━━\n`;
     if(venda.desconto>0) {
       t+=`🏷 Subtotal: ${fmt(venda.subtotal)}\n`;
-      t+=`🎁 Desconto: − ${fmt(venda.desconto)}\n`;
+      t+=`🎁 Desconto: - ${fmt(venda.desconto)}\n`;
     }
-    t+=`💰 *TOTAL: ${fmt(venda.total)}*\n`;
+    if(taxa>0) {
+      t+=`🛍 Produtos: ${fmt(venda.total)}\n`;
+      t+=`🚚 Taxa de entrega: ${fmt(taxa)}\n`;
+      t+=`💰 *TOTAL A PAGAR: ${fmt(totalPagar)}*\n`;
+    } else {
+      t+=`💰 *TOTAL: ${fmt(venda.total)}*\n`;
+    }
     if(venda.obs) t+=`📝 ${venda.obs}\n`;
-    if(venda.data_entrega) t+=`🚚 Entrega: ${fdata(venda.data_entrega)}${venda.hora_entrega?' às '+venda.hora_entrega:''}\n`;
+    if(venda.data_entrega) t+=`📦 Data da entrega: ${fdata(venda.data_entrega)}${venda.hora_entrega?' às '+venda.hora_entrega:''}\n`;
     if(venda.status==='pago') t+=`\n✅ *PAGAMENTO CONFIRMADO*\n`;
     if(venda.status!=='pago' && venda.sinal_pago) {
-      t+=`\n💰 Sinal de 50% recebido: ${fmt(venda.total*0.5)}\n`;
-      t+=`⏳ *Falta pagar: ${fmt(venda.total*0.5)}*\n`;
+      t+=`\n💰 Sinal de 50% recebido: ${fmt(totalPagar*0.5)}\n`;
+      t+=`⏳ *Falta pagar: ${fmt(totalPagar*0.5)}*\n`;
     }
     if(venda.status!=='pago') t+=`\n🔑 *Chave Pix:* cafeetal01@gmail.com\n`;
     t+=`\nObrigada pela preferência! 🙏☕`;
-    setNotaModal({texto:t,venda,comp});
+    return t;
+  }
+
+  function gerarNota(venda) {
+    setNotaModal({venda:venda, taxa:venda.taxa_entrega?String(venda.taxa_entrega).replace('.',','):''});
+  }
+
+  const notaVenda = notaModal ? {...notaModal.venda, taxa_entrega: parseFloat(String(notaModal.taxa).replace(',','.'))||0} : null;
+  const notaTexto = notaVenda ? montarNota(notaVenda) : '';
+  const notaComp = notaVenda ? compradores.find(c=>c.id===notaVenda.comprador_id) : null;
+
+  async function salvarTaxaEntrega() {
+    if(!notaVenda) return;
+    const atual = vendas.find(v=>v.id===notaVenda.id) || notaModal.venda;
+    if((parseFloat(atual.taxa_entrega)||0) === notaVenda.taxa_entrega) return;
+    await saveDoc('vendas', atual.id, {...atual, taxa_entrega: notaVenda.taxa_entrega});
   }
 
   const prodAtivos = produtos.filter(p=>p.ativo);
@@ -1532,7 +1557,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
                   </div>
                   <div style={{display:'flex',gap:8,alignItems:'center'}}>
                     <div style={{textAlign:'right'}}>
-                      <div style={{fontWeight:700,color:'var(--wine)'}}>{fmt(v.total)}</div>
+                      <div style={{fontWeight:700,color:'var(--wine)'}}>{fmt(totalComEntrega(v))}</div>
                       {v.sinal_pago && <div style={{fontSize:11,color:'var(--warning)',fontWeight:600}}>💰 sinal pago · falta {fmt(saldoVenda(v))}</div>}
                     </div>
                     <button className="btn btn-gold btn-sm" onClick={()=>gerarNota(v)}>📋 Nota</button>
@@ -1547,18 +1572,24 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
       )}
 
       {notaModal&&(
-        <div className="modal-bg" onClick={()=>setNotaModal(null)}>
+        <div className="modal-bg" onClick={()=>{salvarTaxaEntrega();setNotaModal(null);}}>
           <div className="modal" onClick={e=>e.stopPropagation()}>
             <div className="modal-title">📋 Nota de cobrança</div>
-            <div className="nota-preview">{notaModal.texto}</div>
+            <div className="field" style={{marginBottom:10}}>
+              <label>Valor da entrega (R$)</label>
+              <input type="text" inputMode="decimal" value={notaModal.taxa} onChange={e=>setNotaModal(n=>({...n,taxa:e.target.value}))} onBlur={salvarTaxaEntrega} placeholder="0,00 (deixe vazio se não houver)"/>
+            </div>
+            {notaVenda.taxa_entrega>0 && <div style={{fontSize:13,marginBottom:8,color:'var(--text-muted)'}}>Produtos {fmt(notaVenda.total)} + entrega {fmt(notaVenda.taxa_entrega)} = <b style={{color:'var(--wine)'}}>{fmt(notaVenda.total+notaVenda.taxa_entrega)}</b></div>}
+            <div className="nota-preview">{notaTexto}</div>
             <button className="whats-btn" onClick={()=>{
-              const tel=notaModal.comp?.telefone?.replace(/\D/g,'');
-              const msg=encodeURIComponent(notaModal.texto);
+              salvarTaxaEntrega();
+              const tel=notaComp?.telefone?.replace(/\D/g,'');
+              const msg=encodeURIComponent(notaTexto);
               window.open(tel?`https://wa.me/55${tel}?text=${msg}`:`https://wa.me/?text=${msg}`,'_blank');
             }}>📲 Abrir no WhatsApp</button>
             <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={()=>navigator.clipboard?.writeText(notaModal.texto)}>Copiar texto</button>
-              <button className="btn btn-ghost" onClick={()=>setNotaModal(null)}>Fechar</button>
+              <button className="btn btn-ghost" onClick={()=>{salvarTaxaEntrega();navigator.clipboard?.writeText(notaTexto);}}>Copiar texto</button>
+              <button className="btn btn-ghost" onClick={()=>{salvarTaxaEntrega();setNotaModal(null);}}>Fechar</button>
             </div>
           </div>
         </div>

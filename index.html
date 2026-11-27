@@ -1031,6 +1031,7 @@ function Segmentado({ value, options, onChange }) {
 
 function pagtoEstado(v){ return v.status==='pago' ? 'pago' : (v.sinal_pago ? 'sinal' : 'pendente'); }
 function aplicaPagto(e){ return e==='pago' ? {status:'pago',sinal_pago:false} : (e==='sinal' ? {status:'pendente',sinal_pago:true} : {status:'pendente',sinal_pago:false}); }
+function parseTaxa(x){ return parseFloat(String(x==null?'':x).replace(',','.'))||0; }
 function totalComEntrega(v){ return (v.total||0)+(parseFloat(v.taxa_entrega)||0); }
 function saldoVenda(v){ if(v.status==='pago') return 0; return totalComEntrega(v)*(v.sinal_pago?0.5:1); }
 function rotuloDia(d){
@@ -1102,7 +1103,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
   const { arr: cidadesV } = useFirestore('cidades');
   const { docs: estoqueDelivery } = useFirestore('estoque_delivery');
   const [tab, setTab] = useState('nova');
-  const [form, setForm] = useState({comprador_id:'',vendedor_id:'',data:hoje(),itens:[],obs:'',status:'pendente',sinal_pago:false,data_entrega:'',hora_entrega:'',desconto_tipo:'pct',desconto_valor:''});
+  const [form, setForm] = useState({comprador_id:'',vendedor_id:'',data:hoje(),itens:[],obs:'',status:'pendente',sinal_pago:false,data_entrega:'',hora_entrega:'',taxa_entrega:'',desconto_tipo:'pct',desconto_valor:''});
   useEffect(()=>{
     if(form.vendedor_id || !vendedores.length) return;
     const ult = lsGet('ultimo_vendedor','');
@@ -1156,14 +1157,14 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
     try {
       const id = uid();
       const descValor=calcDesconto(form.itens,form.desconto_tipo,form.desconto_valor);
-      const venda = {...form, id, subtotal:calcSubtotal(form.itens), desconto:descValor, total:calcTotal(form.itens,form.desconto_tipo,form.desconto_valor), lucro:calcLucro(form.itens,form.desconto_tipo,form.desconto_valor), entregue:form.entregue||false, criado_em:new Date().toISOString()};
+      const venda = {...form, id, subtotal:calcSubtotal(form.itens), desconto:descValor, total:calcTotal(form.itens,form.desconto_tipo,form.desconto_valor), lucro:calcLucro(form.itens,form.desconto_tipo,form.desconto_valor), taxa_entrega:parseTaxa(form.taxa_entrega), entregue:form.entregue||false, criado_em:new Date().toISOString()};
       await saveDoc('vendas', id, venda);
       // baixa estoque delivery
       for(const it of form.itens){
         const atual = estoqueDelivery[it.produto_id]?.qtd||0;
         await saveDoc('estoque_delivery', it.produto_id, {qtd:Math.max(0,atual-(parseInt(it.qtd)||0))});
       }
-      setForm({comprador_id:'',vendedor_id:form.vendedor_id,data:hoje(),itens:[],obs:'',status:'pendente',sinal_pago:false,data_entrega:'',hora_entrega:'',desconto_tipo:'pct',desconto_valor:'',entregue:false});
+      setForm({comprador_id:'',vendedor_id:form.vendedor_id,data:hoje(),itens:[],obs:'',status:'pendente',sinal_pago:false,data_entrega:'',hora_entrega:'',taxa_entrega:'',desconto_tipo:'pct',desconto_valor:'',entregue:false});
       showAlert('success','Venda registrada!');
       setTab('lista');
     } catch(e){ showAlert('danger','Erro ao salvar.'); }
@@ -1207,6 +1208,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
       sinal_pago: !!venda.sinal_pago,
       data_entrega: venda.data_entrega||'',
       hora_entrega: venda.hora_entrega||'',
+      taxa_entrega: venda.taxa_entrega ? String(venda.taxa_entrega).replace('.',',') : '',
       desconto_tipo: venda.desconto_tipo||'pct',
       desconto_valor: venda.desconto_valor||'',
     });
@@ -1230,6 +1232,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
         desconto: descValor,
         total,
         lucro,
+        taxa_entrega: parseTaxa(editandoVenda.taxa_entrega),
       };
       await saveDoc('vendas', editandoVenda.id, vendaAtualizada);
       showAlert('success','Venda atualizada!');
@@ -1366,12 +1369,17 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
             )}
           </div>
           <div className="total-row grand"><span>TOTAL</span><span>{fmt(calcTotal(form.itens,form.desconto_tipo,form.desconto_valor))}</span></div>
+          {parseTaxa(form.taxa_entrega)>0 && <>
+            <div className="total-row"><span>Frete</span><span>{fmt(parseTaxa(form.taxa_entrega))}</span></div>
+            <div className="total-row grand"><span>TOTAL A PAGAR</span><span>{fmt(calcTotal(form.itens,form.desconto_tipo,form.desconto_valor)+parseTaxa(form.taxa_entrega))}</span></div>
+          </>}
           <div className="separator"/>
           <div className="section-label">ENTREGA E PAGAMENTO</div>
           <div className="form-row cols2">
             <div className="field"><label>Data de entrega (agendada)</label><input type="date" value={form.data_entrega||''} onChange={e=>setForm(f=>({...f,data_entrega:e.target.value}))}/></div>
             <div className="field"><label>Horário (opcional)</label><input type="time" value={form.hora_entrega||''} onChange={e=>setForm(f=>({...f,hora_entrega:e.target.value}))}/></div>
           </div>
+          <div className="form-row"><div className="field"><label>Frete / taxa de entrega (R$)</label><input type="text" inputMode="decimal" value={form.taxa_entrega||''} onChange={e=>setForm(f=>({...f,taxa_entrega:e.target.value}))} placeholder="0,00 (opcional)"/></div></div>
           <div className="form-row"><div className="field"><label>Observações</label><textarea value={form.obs} onChange={e=>setForm(f=>({...f,obs:e.target.value}))} rows={2} placeholder="Ex: Entregar à tarde..."/></div></div>
           <div style={{display:'flex',gap:8,alignItems:'flex-end',flexWrap:'wrap'}}>
             <div className="field" style={{margin:0,flex:'1 1 100%'}}>
@@ -1384,7 +1392,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
             </div>
             <button className="btn btn-primary btn-lg" onClick={salvar} disabled={syncing}>Registrar venda</button>
           </div>
-          {form.sinal_pago && form.status!=='pago' && <div style={{fontSize:12,color:'var(--text-muted)',marginTop:8}}>Sinal de 50%: {fmt(calcTotal(form.itens,form.desconto_tipo,form.desconto_valor)*0.5)} recebido. Falta {fmt(calcTotal(form.itens,form.desconto_tipo,form.desconto_valor)*0.5)}.</div>}
+          {form.sinal_pago && form.status!=='pago' && <div style={{fontSize:12,color:'var(--text-muted)',marginTop:8}}>Sinal de 50%: {fmt((calcTotal(form.itens,form.desconto_tipo,form.desconto_valor)+parseTaxa(form.taxa_entrega))*0.5)} recebido. Falta {fmt((calcTotal(form.itens,form.desconto_tipo,form.desconto_valor)+parseTaxa(form.taxa_entrega))*0.5)}.</div>}
         </div>
       )}
 
@@ -1493,12 +1501,17 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
             )}
           </div>
           <div className="total-row grand"><span>TOTAL</span><span>{fmt(calcTotal(editandoVenda.itens,editandoVenda.desconto_tipo,editandoVenda.desconto_valor))}</span></div>
+          {parseTaxa(editandoVenda.taxa_entrega)>0 && <>
+            <div className="total-row"><span>Frete</span><span>{fmt(parseTaxa(editandoVenda.taxa_entrega))}</span></div>
+            <div className="total-row grand"><span>TOTAL A PAGAR</span><span>{fmt(calcTotal(editandoVenda.itens,editandoVenda.desconto_tipo,editandoVenda.desconto_valor)+parseTaxa(editandoVenda.taxa_entrega))}</span></div>
+          </>}
           <div className="separator"/>
           <div className="section-label">ENTREGA E PAGAMENTO</div>
           <div className="form-row cols2">
             <div className="field"><label>Data de entrega (agendada)</label><input type="date" value={editandoVenda.data_entrega||''} onChange={e=>setEditandoVenda(v=>({...v,data_entrega:e.target.value}))}/></div>
             <div className="field"><label>Horário (opcional)</label><input type="time" value={editandoVenda.hora_entrega||''} onChange={e=>setEditandoVenda(v=>({...v,hora_entrega:e.target.value}))}/></div>
           </div>
+          <div className="form-row"><div className="field"><label>Frete / taxa de entrega (R$)</label><input type="text" inputMode="decimal" value={editandoVenda.taxa_entrega||''} onChange={e=>setEditandoVenda(v=>({...v,taxa_entrega:e.target.value}))} placeholder="0,00 (opcional)"/></div></div>
           <div className="form-row"><div className="field"><label>Observações</label><textarea value={editandoVenda.obs} onChange={e=>setEditandoVenda(v=>({...v,obs:e.target.value}))} rows={2}/></div></div>
           <div style={{display:'flex',gap:8,alignItems:'flex-end',flexWrap:'wrap'}}>
             <div className="field" style={{margin:0,flex:'1 1 100%'}}>

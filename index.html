@@ -513,7 +513,7 @@ function Produtos({ syncing, setSyncing }) {
   const { arr: produtos, loading } = useFirestore('produtos');
   const { docs: estoqueDelivery } = useFirestore('estoque_delivery');
   const { docs: estoqueFeirinha } = useFirestore('estoque_feirinha');
-  const [form, setForm] = useState({ nome:'', custo:'', venda:'', categoria_id:'' });
+  const [form, setForm] = useState({ nome:'', custo:'', venda:'', categoria_id:'', destaque:false });
   const [estoqueEdit, setEstoqueEdit] = useState(null);
   const [nomeEdit, setNomeEdit] = useState(null);
   const [alert, setAlert] = useState(null);
@@ -574,10 +574,10 @@ function Produtos({ syncing, setSyncing }) {
     const id = uid();
     setSyncing(true);
     try {
-      await saveDoc('produtos', id, { nome:form.nome, custo:parseFloat(form.custo)||0, venda:parseFloat(form.venda), ativo:true, categoria_id:form.categoria_id||'' });
+      await saveDoc('produtos', id, { nome:form.nome, custo:parseFloat(form.custo)||0, venda:parseFloat(form.venda), ativo:true, categoria_id:form.categoria_id||'', destaque:!!form.destaque });
       await saveDoc('estoque_delivery', id, { qtd:0 });
       await saveDoc('estoque_feirinha', id, { qtd:0 });
-      setForm({nome:'',custo:'',venda:'',categoria_id:form.categoria_id});
+      setForm({nome:'',custo:'',venda:'',categoria_id:form.categoria_id,destaque:form.destaque});
       showAlert('success','Produto cadastrado!');
     } catch(e){ showAlert('danger','Erro ao salvar.'); }
     setSyncing(false);
@@ -637,6 +637,10 @@ function Produtos({ syncing, setSyncing }) {
           </div>
           <div className="field"><label>Custo (R$)</label><input type="number" value={form.custo} onChange={e=>setForm(f=>({...f,custo:e.target.value}))} placeholder="0,00"/></div>
           <div className="field"><label>Venda (R$)</label><input type="number" value={form.venda} onChange={e=>setForm(f=>({...f,venda:e.target.value}))} placeholder="0,00"/></div>
+        </div>
+        <div className="field" style={{marginBottom:12}}>
+          <label>Destaque (aparece no topo da venda)</label>
+          <Segmentado value={form.destaque?'sim':'nao'} onChange={val=>setForm(f=>({...f,destaque:val==='sim'}))} options={[['nao','Normal'],['sim','⭐ Destaque']]}/>
         </div>
         <button className="btn btn-primary" onClick={salvar} disabled={syncing}>Cadastrar produto</button>
       </div>
@@ -741,6 +745,7 @@ function Produtos({ syncing, setSyncing }) {
                 </div>
                 <div style={{display:'flex',gap:4,flexWrap:'wrap'}}>
                   <button className="btn btn-ghost btn-sm" onClick={()=>toggleDestaque(p)} title={p.destaque?'Tirar do topo':'Fixar no topo'}>{p.destaque?'⭐':'☆'}</button>
+                  <button className="btn btn-ghost btn-sm" onClick={()=>{setForm({nome:p.nome,custo:String(p.custo??''),venda:String(p.venda??''),categoria_id:p.categoria_id||'',destaque:!!p.destaque});window.scrollTo({top:0,behavior:'smooth'});showAlert('success','Dados copiados. Ajuste nome e preço e cadastre.');}}>⧉ Duplicar</button>
                   <button className="btn btn-ghost btn-sm" onClick={()=>{setNomeEdit({id:p.id,nome:p.nome,categoria_id:p.categoria_id||'',custo:String(p.custo??''),venda:String(p.venda??'')});window.scrollTo({top:0,behavior:'smooth'});}}>✏ Editar</button>
                   <button className="btn btn-ghost btn-sm" onClick={()=>{setEstoqueEdit({id:p.id,delivery:ed,feirinha:ef});window.scrollTo({top:0,behavior:'smooth'});}}>📦 Estoque</button>
                   <button className="btn btn-danger btn-sm" onClick={()=>excluir(p.id)}>✕</button>

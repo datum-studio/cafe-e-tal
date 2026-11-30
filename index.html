@@ -194,7 +194,8 @@
   .bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--border); box-shadow: 0 -2px 10px rgba(0,0,0,0.06); z-index: 100; padding: 2px 0 env(safe-area-inset-bottom); }
   .bottom-nav-inner { display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 2px; }
   .bnav-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 2px; border: none; background: none; cursor: pointer; min-height: 62px; -webkit-tap-highlight-color: transparent; }
-  .bnav-btn .bnav-icon { font-size: 26px; line-height: 1; width: 48px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 16px; transition: background 0.15s; }
+  .bnav-badge { position: absolute; top: -3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .bnav-btn .bnav-icon { position: relative; font-size: 26px; line-height: 1; width: 48px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 16px; transition: background 0.15s; }
   .bnav-btn .bnav-label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
   .bnav-btn.active .bnav-icon { background: #F5E6ED; }
   .bnav-btn.active .bnav-label { color: var(--wine); font-weight: 700; }
@@ -1094,7 +1095,7 @@ function VendaCard({ v, comp, vend, produtos, onPago, onEntregue, onEditar, onNo
   );
 }
 
-function Vendas({ syncing, setSyncing, novaSignal }) {
+function Vendas({ syncing, setSyncing, novaSignal, modoEntregas }) {
   const { arr: produtos } = useFirestore('produtos');
   const { arr: vendedores } = useFirestore('vendedores');
   const { arr: compradores } = useFirestore('compradores');
@@ -1102,7 +1103,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
   const { arr: categorias } = useFirestore('categorias');
   const { arr: cidadesV } = useFirestore('cidades');
   const { docs: estoqueDelivery } = useFirestore('estoque_delivery');
-  const [tab, setTab] = useState('nova');
+  const [tab, setTab] = useState(modoEntregas?'entregas':'nova');
   const [form, setForm] = useState({comprador_id:'',vendedor_id:'',data:hoje(),itens:[],obs:'',status:'pendente',sinal_pago:false,data_entrega:'',hora_entrega:'',taxa_entrega:'',desconto_tipo:'pct',desconto_valor:''});
   useEffect(()=>{
     if(form.vendedor_id || !vendedores.length) return;
@@ -1237,7 +1238,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
       await saveDoc('vendas', editandoVenda.id, vendaAtualizada);
       showAlert('success','Venda atualizada!');
       setEditandoVenda(null);
-      setTab('lista');
+      setTab(modoEntregas?'entregas':'lista');
     } catch(e){ showAlert('danger','Erro ao salvar.'); }
     setSyncing(false);
   }
@@ -1278,6 +1279,9 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
       t+=`\n💰 Sinal de 50% recebido: ${fmt(totalPagar*0.5)}\n`;
       t+=`⏳ *Falta pagar: ${fmt(totalPagar*0.5)}*\n`;
     }
+    if(venda.status!=='pago' && !venda.sinal_pago) {
+      t+=`\n⚠ *Para confirmar o pedido, é necessário o pagamento de 50% do valor: ${fmt(totalPagar*0.5)}*\n`;
+    }
     if(venda.status!=='pago') t+=`\n🔑 *Chave Pix:* cafeetal01@gmail.com\n`;
     t+=`\nObrigada pela preferência! 🙏☕`;
     return t;
@@ -1307,18 +1311,15 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
 
   return (
     <div>
-      <div className="page-title">🛒 Vendas</div>
-      <div className="tab-bar">
+      <div className="page-title">{modoEntregas?'🚚 Entregas':'🛒 Vendas'}</div>
+      {!modoEntregas && <div className="tab-bar">
         <button className={`tab-btn tab-nova ${tab==='nova'?'active':''}`} onClick={()=>setTab('nova')}>+ Nova venda</button>
         <button className={`tab-btn ${tab==='pendentes'?'active':''}`} onClick={()=>setTab('pendentes')}>
           Pagamentos {pendentesQtd>0&&<span className="badge badge-gold" style={{marginLeft:4}}>{pendentesQtd}</span>}
         </button>
-        <button className={`tab-btn ${tab==='entregas'?'active':''}`} onClick={()=>setTab('entregas')}>
-          Entregas {vendasNaoEntregues>0&&<span className="badge badge-gold" style={{marginLeft:4}}>{vendasNaoEntregues}</span>}
-        </button>
         <button className={`tab-btn ${tab==='lista'?'active':''}`} onClick={()=>setTab('lista')}>Histórico</button>
         {editandoVenda&&<button className={`tab-btn ${tab==='editar'?'active':''}`} onClick={()=>setTab('editar')} style={{color:'var(--warning)'}}>✏ Editando</button>}
-      </div>
+      </div>}
 
       {tab==='nova'&&(
         <div className="card">
@@ -1454,7 +1455,7 @@ function Vendas({ syncing, setSyncing, novaSignal }) {
           {alert&&<div className={`alert alert-${alert.tipo}`}>{alert.msg}</div>}
           <div className="card-title" style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
             <span>Editar venda</span>
-            <button className="btn btn-ghost btn-sm" onClick={()=>{setEditandoVenda(null);setTab('lista');}}>Cancelar</button>
+            <button className="btn btn-ghost btn-sm" onClick={()=>{setEditandoVenda(null);setTab(modoEntregas?'entregas':'lista');}}>Cancelar</button>
           </div>
           <div className="field" style={{marginBottom:10}}><label>Comprador</label>
             <SeletorComprador compradores={compradores} cidades={cidadesV} value={editandoVenda.comprador_id} onChange={id=>setEditandoVenda(v=>({...v,comprador_id:id}))}/>
@@ -3407,6 +3408,13 @@ function InstallButton() {
 }
 
 // ── APP ROOT ──────────────────────────────────────────────────────
+function BadgeEntregas() {
+  const { arr } = useFirestore('vendas');
+  const h = hoje();
+  const n = arr.filter(v=>!v.entregue && v.data_entrega && v.data_entrega<=h).length;
+  return n>0 ? <span className="bnav-badge">{n}</span> : null;
+}
+
 function App() {
   const [ready, setReady] = useState(!!window._firebaseReady);
   const [page, setPageState] = useState(()=>lsGet('pagina','dashboard'));
@@ -3434,6 +3442,7 @@ function App() {
   const pages=[
     {id:'dashboard',  icon:'📊', label:'Painel',      sub:'Visão geral',   short:'Painel'},
     {id:'vendas',     icon:'🛒', label:'Vendas',      sub:'Delivery',      short:'Vendas'},
+    {id:'entregas',   icon:'🚚', label:'Entregas',    sub:'Agenda por data', short:'Entregas'},
     {id:'feirinha',   icon:'🏪', label:'Feirinha',    sub:'Venda direta',  short:'Feira'},
     {id:'compradores',icon:'🛍', label:'Compradores', sub:'Clientes',      short:'Clientes'},
     {id:'producao',   icon:'📦', label:'Produção',    sub:'Por cidade',    short:'Produção'},
@@ -3475,6 +3484,7 @@ function App() {
         <main className="content-area">
           {page==='dashboard'&&<Dashboard syncing={syncing} setSyncing={setSyncing}/>}
           {page==='vendas'&&<Vendas syncing={syncing} setSyncing={setSyncing} novaSignal={novaSignal}/>}
+          {page==='entregas'&&<Vendas syncing={syncing} setSyncing={setSyncing} modoEntregas/>}
           {page==='feirinha'&&<Feirinha syncing={syncing} setSyncing={setSyncing}/>}
           {page==='compradores'&&<Compradores syncing={syncing} setSyncing={setSyncing}/>}
           {page==='producao'&&<Producao/>}
@@ -3498,13 +3508,13 @@ function App() {
       {page!=='vendas' && page!=='feirinha' && <button className="fab-nova no-print" onClick={novaVenda}>+ Nova venda</button>}
       <nav className="bottom-nav no-print">
         <div className="bottom-nav-inner">
-          {['dashboard','vendas','feirinha','produtos','producao'].map(id=>pages.find(x=>x.id===id)).map(p=>(
+          {['dashboard','vendas','entregas','feirinha','produtos'].map(id=>pages.find(x=>x.id===id)).map(p=>(
             <button key={p.id} className={`bnav-btn ${(page===p.id&&!maisAberto)?'active':''}`} onClick={()=>{setMaisAberto(false);setPage(p.id);}}>
-              <span className="bnav-icon">{p.icon}</span>
+              <span className="bnav-icon">{p.icon}{p.id==='entregas'&&<BadgeEntregas/>}</span>
               <span className="bnav-label">{p.short}</span>
             </button>
           ))}
-          <button className={`bnav-btn ${(maisAberto||!['dashboard','vendas','feirinha','produtos','producao'].includes(page))?'active':''}`} onClick={()=>setMaisAberto(v=>!v)}>
+          <button className={`bnav-btn ${(maisAberto||!['dashboard','vendas','entregas','feirinha','produtos'].includes(page))?'active':''}`} onClick={()=>setMaisAberto(v=>!v)}>
             <span className="bnav-icon">☰</span>
             <span className="bnav-label">Mais</span>
           </button>
@@ -3516,7 +3526,7 @@ function App() {
           <div className="sheet">
             <div className="sheet-grip"/>
             <div className="sheet-grid">
-              {pages.filter(p=>!['dashboard','vendas','feirinha','produtos','producao'].includes(p.id)).map(p=>(
+              {pages.filter(p=>!['dashboard','vendas','entregas','feirinha','produtos'].includes(p.id)).map(p=>(
                 <button key={p.id} className={`sheet-tile ${page===p.id?'active':''}`} onClick={()=>{setPage(p.id);setMaisAberto(false);}}>
                   <span className="st-icon">{p.icon}</span>
                   <span className="st-label">{p.short}</span>
